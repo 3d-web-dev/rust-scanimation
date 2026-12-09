@@ -1,0 +1,27 @@
+[package]
+name = "rust-scanimation"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Analog video scan processor (Scanimate & Rutt/Etra synthesizer) in Rust and WebAssembly"
+
+[workspace]
+members = [".", "crates/scanimate-wasm"]
+resolver = "3"
+
+[dependencies]
+gif = "0.13"
+png = "0.17"
+zune-jpeg = "0.4"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

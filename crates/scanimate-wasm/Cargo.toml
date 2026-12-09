@@ -1,0 +1,15 @@
+[package]
+name = "scanimate-wasm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "WebAssembly bindings for the rust-scanimation analog scan processor"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rust-scanimation = { path = "../.." }
+
+[lints.clippy]
+all = "warn"
