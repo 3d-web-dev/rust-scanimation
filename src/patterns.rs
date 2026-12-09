@@ -90,7 +90,13 @@ fn draw_dolphin_badge(rgba: &mut [u8], w: u32, h: u32) {
             if v > 0.01 {
                 // Multi-level grayscale so the analog colorizer creates lush bands
                 let g = (v.clamp(0.0, 1.0) * 255.0) as u8;
-                set_px_max(rgba, w, x, y, [g, (g as f32 * 0.92) as u8, (g as f32 * 0.78) as u8]);
+                set_px_max(
+                    rgba,
+                    w,
+                    x,
+                    y,
+                    [g, (g as f32 * 0.92) as u8, (g as f32 * 0.78) as u8],
+                );
             }
         }
     }

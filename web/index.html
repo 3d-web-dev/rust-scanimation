@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCANIMATE // Rust + WASM Analog Video Scan Processor</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="console-header">
+    <div class="brand">
+      <span class="power-led" id="powerLed" title="WASM Engine Online"></span>
+      <div class="brand-text">
+        <h1>SCANIMATE <span class="model-tag">MODEL RS-73</span></h1>
+        <p class="subtitle">Analog Video Scan Processor &amp; Rutt/Etra Synthesizer · Rust + WebAssembly</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <label class="btn btn-primary upload-label" for="fileInput">
+        <span class="btn-icon">▲</span> Upload GIF / JPEG / PNG
+      </label>
+      <input type="file" id="fileInput" accept=".gif,.jpg,.jpeg,.png,.webp,image/gif,image/jpeg,image/png,image/webp" hidden />
+      <select id="resolutionSelect" class="compact-select" title="CRT Output Resolution">
+        <option value="480x360">480×360 (Fast)</option>
+        <option value="640x480" selected>640×480 (NTSC 4:3)</option>
+        <option value="800x600">800×600 (Studio)</option>
+      </select>
+      <button class="btn btn-ghost" id="btnHelp" title="About Scanimate &amp; Rutt/Etra">? Manual</button>
+    </div>
+  </header>
+
+  <main class="studio-layout">
+    <!-- LEFT COLUMN: CRT RESCAN MONITOR, PRESETS, TRANSPORT & EXPORT -->
+    <section class="monitor-column">
+      <div class="crt-bezel" id="dropZone">
+        <div class="crt-top-strip">
+          <span class="bezel-label">RESCAN MONITOR · 525-LINE PHOSPHOR</span>
+          <span class="telemetry" id="telemetry">Initializing WASM…</span>
+        </div>
+
+        <div class="crt-screen-wrap">
+          <canvas id="crtCanvas" width="640" height="480"></canvas>
+          <div class="crt-glass-overlay" aria-hidden="true"></div>
+          <div class="drop-overlay" id="dropOverlay">
+            <div class="drop-card">
+              <div class="drop-title">DROP ON VIDICON LIGHT TABLE</div>
+              <div class="drop-sub">Animated GIF · JPEG · PNG · WebP</div>
+            </div>
+          </div>
+          <div class="status-toast" id="statusToast" aria-live="polite"></div>
+        </div>
+
+        <!-- Animated GIF frame transport (shown when animated GIF is loaded) -->
+        <div class="gif-transport hidden" id="gifTransport">
+          <span class="gif-badge">ANIMATED GIF</span>
+          <button class="btn btn-xs" id="btnGifPlayToggle">Freeze Frame</button>
+          <input type="range" id="gifFrameScrubber" min="0" max="1" step="1" value="0" />
+          <span class="gif-frame-readout" id="gifFrameReadout">1 / 1</span>
+        </div>
+
+        <!-- Main Transport & Export Controls -->
+        <div class="transport-bar">
+          <div class="transport-group">
+            <button class="btn btn-amber" id="btnPlayPause" title="Play / Pause (Space)">❚❚ Pause</button>
+            <button class="btn" id="btnTriggerRamp" title="Trigger Ramp / Crawl Envelope (R)">⚡ Trigger Ramp</button>
+            <button class="btn" id="btnClearTrails" title="Clear Phosphor Persistence Buffer">◌ Clear Trails</button>
+            <button class="btn" id="btnRandomize" title="Patch Random Analog Modulation">✦ Random Patch</button>
+          </div>
+          <div class="transport-group export-group">
+            <button class="btn btn-cyan" id="btnExportPng" title="Save current frame as PNG (S)">⬇ PNG</button>
+            <button class="btn btn-cyan" id="btnExportGif" title="Encode looping animated GIF in Rust/WASM">⬇ Export GIF</button>
+            <button class="btn btn-coral" id="btnRecordWebm" title="Record live WebM video">● Rec WebM</button>
+            <button class="btn btn-ghost" id="btnSavePatch" title="Export patch JSON">Save Patch</button>
+            <button class="btn btn-ghost" id="btnLoadPatch" title="Import patch JSON">Load Patch</button>
+            <input type="file" id="patchFileInput" accept=".json,application/json" hidden />
+          </div>
+        </div>
+      </div>
+
+      <!-- Curated Presets Bank -->
+      <div class="preset-bank">
+        <div class="section-mini-header">
+          <span>PATCH PRESETS — DOLPHIN &amp; RUTT/ETRA REELS</span>
+          <span class="hint">Keys: [Space] Play · [R] Ramp · [S] PNG</span>
+        </div>
+        <div class="preset-grid" id="presetGrid">
+          <button class="preset-btn active" data-preset="0">1 · Dolphin Wave</button>
+          <button class="preset-btn" data-preset="1">2 · Rutt/Etra Relief</button>
+          <button class="preset-btn" data-preset="2">3 · Sectioned Title</button>
+          <button class="preset-btn" data-preset="3">4 · Liquid Vortex</button>
+          <button class="preset-btn" data-preset="4">5 · 3D Tumble Card</button>
+          <button class="preset-btn" data-preset="5">6 · P31 Oscilloscope</button>
+          <button class="preset-btn" data-preset="6">7 · Electric Crawl</button>
+          <button class="preset-btn" data-preset="7">8 · Clean Bypass</button>
+        </div>
+      </div>
+
+      <!-- GIF Export Settings Bar -->
+      <div class="export-options-bar">
+        <span class="export-label">GIF EXPORT</span>
+        <label class="inline-field">Size
+          <select id="gifExportSize" class="compact-select">
+            <option value="320x240">320×240</option>
+            <option value="480x360" selected>480×360</option>
+            <option value="640x480">640×480</option>
+          </select>
+        </label>
+        <label class="inline-field">Frames
+          <input type="number" id="gifExportFrames" min="8" max="120" value="36" class="compact-num" />
+        </label>
+        <label class="inline-field">FPS
+          <input type="number" id="gifExportFps" min="6" max="24" value="15" class="compact-num" />
+        </label>
+        <span class="export-hint">Encoded directly in Rust/WASM</span>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: MODULAR SYNTHESIZER CONSOLE RACK -->
+    <aside class="rack-column">
+      <nav class="rack-tabs" id="rackTabs" role="tablist">
+        <button class="rack-tab active" data-tab="source">Light Table</button>
+        <button class="rack-tab" data-tab="deflect">Deflection</button>
+        <button class="rack-tab" data-tab="osc">Oscillators</button>
+        <button class="rack-tab" data-tab="sections">Sections &amp; Ramp</button>
+        <button class="rack-tab" data-tab="rutt">Rutt/Etra</button>
+        <button class="rack-tab" data-tab="color">Colorizer &amp; CRT</button>
+      </nav>
+
+      <div class="rack-panels">
+        <!-- TAB 1: LIGHT TABLE & VIDICON CAMERA -->
+        <div class="rack-panel active" data-panel="source">
+          <div class="module-card">
+            <div class="module-title">VIDICON LIGHT TABLE · ARTWORK SOURCE</div>
+            <div class="button-row">
+              <button class="btn btn-primary" id="btnUploadPanel">▲ Choose GIF / JPEG / PNG</button>
+            </div>
+            <div class="sub-label">Built-In Kodalith Test Cards</div>
+            <div class="pattern-grid">
+              <button class="chip-btn active" data-pattern="0">Dolphin Emblem</button>
+              <button class="chip-btn" data-pattern="1">Stacked Title (4-Band)</button>
+              <button class="chip-btn" data-pattern="2">CRT Test Grid</button>
+              <button class="chip-btn" data-pattern="3">Topographic Rings</button>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">KODALITH TITLE CARD GENERATOR</div>
+            <textarea id="customTextInput" rows="3" placeholder="Type lines for your 70s title card...">SCANIMATE
+PLASTIC
+IMAGE</textarea>
+            <div class="button-row">
+              <button class="btn btn-amber" id="btnRenderTextCard">Project Text on Light Table</button>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">VIDICON CAMERA PRE-PROCESSOR</div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="2" data-label="Input Gain" data-min="0.2" data-max="3.0" data-step="0.02"></div>
+              <div class="ctrl" data-param="3" data-label="Contrast" data-min="0.2" data-max="3.0" data-step="0.02"></div>
+              <div class="ctrl" data-param="4" data-label="Kodalith Threshold" data-min="0.0" data-max="0.95" data-step="0.01"></div>
+              <div class="ctrl" data-param="5" data-label="Edge Outline Mix" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="7" data-label="GIF Playback Speed" data-min="0.0" data-max="3.0" data-step="0.05"></div>
+            </div>
+            <label class="toggle-row">
+              <input type="checkbox" data-param-bool="6" />
+              <span>Invert Vidicon Polarity (Negative)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 2: DEFLECTION & 3D PERSPECTIVE -->
+        <div class="rack-panel" data-panel="deflect">
+          <div class="module-card">
+            <div class="module-title">SCAN PROCESSOR PIPELINE</div>
+            <div class="select-row">
+              <label>Render Engine
+                <select data-param-select="0">
+                  <option value="0">Scanimate (Continuous Raster)</option>
+                  <option value="1">Rutt/Etra (Displaced Scanlines)</option>
+                  <option value="2">Hybrid (Scanimate + Rutt/Etra)</option>
+                </select>
+              </label>
+              <label>Beam Edge Behavior
+                <select data-param-select="1">
+                  <option value="0">Blank (Dark Studio)</option>
+                  <option value="1">Wrap (Endless Crawl)</option>
+                  <option value="2">Mirror Reflection</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">X / Y BIAS, GAIN &amp; 3D PERSPECTIVE</div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="8" data-label="X Bias (Pan)" data-min="-1.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="9" data-label="Y Bias (Tilt)" data-min="-1.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="10" data-label="X Size (Width)" data-min="0.2" data-max="2.5" data-step="0.01"></div>
+              <div class="ctrl" data-param="11" data-label="Y Size (Height)" data-min="0.2" data-max="2.5" data-step="0.01"></div>
+              <div class="ctrl" data-param="12" data-label="Z Rotation (°)" data-min="-180" data-max="180" data-step="1"></div>
+              <div class="ctrl" data-param="13" data-label="X Tilt / Pitch (°)" data-min="-75" data-max="75" data-step="1"></div>
+              <div class="ctrl" data-param="14" data-label="Y Tilt / Yaw (°)" data-min="-75" data-max="75" data-step="1"></div>
+              <div class="ctrl" data-param="15" data-label="Perspective Depth" data-min="0.0" data-max="1.5" data-step="0.01"></div>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">ANALOG SHEAR, KEYSTONE &amp; COIL DISTORTION</div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="16" data-label="Horizontal Shear" data-min="-1.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="17" data-label="Vertical Shear" data-min="-1.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="18" data-label="Keystone Taper" data-min="-0.8" data-max="0.8" data-step="0.01"></div>
+              <div class="ctrl" data-param="19" data-label="CRT Barrel / Pinch" data-min="-0.8" data-max="0.8" data-step="0.01"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: PHASE-LOCKED DEFLECTION OSCILLATORS A & B -->
+        <div class="rack-panel" data-panel="osc">
+          <div class="module-card">
+            <div class="module-title">OSCILLATOR A · PATCH BAY</div>
+            <div class="select-row">
+              <label>Patch Destination
+                <select data-param-select="21">
+                  <option value="0">Off (Unpatched)</option>
+                  <option value="1">V → X (Liquid Flag Wave)</option>
+                  <option value="2">H → Y (Undulating Ribbon)</option>
+                  <option value="3">H → X (Horizontal Ripple)</option>
+                  <option value="4">V → Y (Vertical Accordion)</option>
+                  <option value="5">Radial Spiral Coil</option>
+                  <option value="6">Size / Zoom Pulse</option>
+                  <option value="7">Luma / Z-Beam Intensity</option>
+                </select>
+              </label>
+              <label>Waveform
+                <select data-param-select="20">
+                  <option value="0">Sine</option>
+                  <option value="1">Triangle</option>
+                  <option value="2">Sawtooth</option>
+                  <option value="3">Square</option>
+                  <option value="4">Harmonic Fold</option>
+                </select>
+              </label>
+            </div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="22" data-label="Frequency (Cycles)" data-min="0.1" data-max="12.0" data-step="0.05"></div>
+              <div class="ctrl" data-param="23" data-label="Amplitude (Depth)" data-min="0.0" data-max="1.0" data-step="0.005"></div>
+              <div class="ctrl" data-param="24" data-label="Phase Crawl Speed" data-min="-4.0" data-max="4.0" data-step="0.05"></div>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">OSCILLATOR B · PATCH BAY</div>
+            <div class="select-row">
+              <label>Patch Destination
+                <select data-param-select="26">
+                  <option value="0">Off (Unpatched)</option>
+                  <option value="1">V → X (Liquid Flag Wave)</option>
+                  <option value="2">H → Y (Undulating Ribbon)</option>
+                  <option value="3">H → X (Horizontal Ripple)</option>
+                  <option value="4">V → Y (Vertical Accordion)</option>
+                  <option value="5">Radial Spiral Coil</option>
+                  <option value="6">Size / Zoom Pulse</option>
+                  <option value="7">Luma / Z-Beam Intensity</option>
+                </select>
+              </label>
+              <label>Waveform
+                <select data-param-select="25">
+                  <option value="0">Sine</option>
+                  <option value="1">Triangle</option>
+                  <option value="2">Sawtooth</option>
+                  <option value="3">Square</option>
+                  <option value="4">Harmonic Fold</option>
+                </select>
+              </label>
+            </div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="27" data-label="Frequency (Cycles)" data-min="0.1" data-max="12.0" data-step="0.05"></div>
+              <div class="ctrl" data-param="28" data-label="Amplitude (Depth)" data-min="0.0" data-max="1.0" data-step="0.005"></div>
+              <div class="ctrl" data-param="29" data-label="Phase Crawl Speed" data-min="-4.0" data-max="4.0" data-step="0.05"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: RASTER SECTIONING & CRAWL RAMP GENERATORS -->
+        <div class="rack-panel" data-panel="sections">
+          <div class="module-card">
+            <div class="module-title">RASTER SECTIONING (MULTI-SLICE ANIMATOR)</div>
+            <p class="module-help">Slices the raster into 1–5 independent horizontal bands so lines of text or artwork fly and wave out of phase.</p>
+            <div class="control-grid">
+              <div class="ctrl" data-param="30" data-label="Horizontal Sections" data-min="1" data-max="5" data-step="1"></div>
+              <div class="ctrl" data-param="31" data-label="Section Spread" data-min="-0.6" data-max="0.6" data-step="0.01"></div>
+              <div class="ctrl" data-param="32" data-label="Counter-Swing Depth" data-min="0.0" data-max="0.8" data-step="0.01"></div>
+              <div class="ctrl" data-param="33" data-label="Per-Section Twist (°)" data-min="-45" data-max="45" data-step="0.5"></div>
+              <div class="ctrl" data-param="34" data-label="Phase Stagger" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="35" data-label="Swing Speed" data-min="0.0" data-max="3.0" data-step="0.05"></div>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">RAMP &amp; CRAWL GENERATORS</div>
+            <div class="select-row">
+              <label>Ramp Envelope Mode
+                <select data-param-select="36">
+                  <option value="0">Off</option>
+                  <option value="1">Loop (Sawtooth Crawl)</option>
+                  <option value="2">Ping-Pong (Back &amp; Forth)</option>
+                  <option value="3">One-Shot (Triggerable)</option>
+                </select>
+              </label>
+            </div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="37" data-label="Ramp Rate" data-min="0.05" data-max="2.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="38" data-label="Horizontal Crawl" data-min="-1.5" data-max="1.5" data-step="0.02"></div>
+              <div class="ctrl" data-param="39" data-label="Vertical Crawl" data-min="-1.5" data-max="1.5" data-step="0.02"></div>
+              <div class="ctrl" data-param="40" data-label="Auto 3D Y-Tumble" data-min="-2.0" data-max="2.0" data-step="0.02"></div>
+              <div class="ctrl" data-param="41" data-label="Auto Zoom Explode" data-min="-0.8" data-max="0.8" data-step="0.02"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: RUTT/ETRA SCANLINE DISPLACEMENT -->
+        <div class="rack-panel" data-panel="rutt">
+          <div class="module-card">
+            <div class="module-title">RUTT/ETRA SCANLINE DISPLACEMENT ("VASULKA EFFECT")</div>
+            <p class="module-help">Extracts input luminance I(x,y) to lift horizontal CRT scanlines into a glowing 3D topographic relief: Y_out = Y_ramp + k · I(x,y).</p>
+            <div class="select-row">
+              <label>Quick Mode Switch
+                <select id="ruttModeMirror">
+                  <option value="0">Scanimate (Continuous Raster)</option>
+                  <option value="1">Rutt/Etra (Displaced Scanlines)</option>
+                  <option value="2">Hybrid (Scanimate + Rutt/Etra)</option>
+                </select>
+              </label>
+            </div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="42" data-label="Scanline Count" data-min="24" data-max="200" data-step="2"></div>
+              <div class="ctrl" data-param="43" data-label="Luma → Y/Z Relief (k)" data-min="-0.6" data-max="0.6" data-step="0.01"></div>
+              <div class="ctrl" data-param="44" data-label="Luma → X Deflect" data-min="-0.4" data-max="0.4" data-step="0.01"></div>
+              <div class="ctrl" data-param="45" data-label="Electron Beam Width" data-min="0.6" data-max="3.5" data-step="0.05"></div>
+              <div class="ctrl" data-param="46" data-label="Z-Axis Beam Intensity" data-min="0.0" data-max="1.0" data-step="0.02"></div>
+            </div>
+            <label class="toggle-row">
+              <input type="checkbox" data-param-bool="47" />
+              <span>Enable Vertical Mesh Connectors (Wireframe Grid)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 6: ANALOG COLORIZER & CRT OPTICS -->
+        <div class="rack-panel" data-panel="color">
+          <div class="module-card">
+            <div class="module-title">ANALOG LUMINANCE COLORIZER</div>
+            <div class="select-row">
+              <label>Colorizer Bank
+                <select data-param-select="48">
+                  <option value="0">Original Source Color</option>
+                  <option value="1">Dolphin 70s Broadcast</option>
+                  <option value="2">Electric Company Neon</option>
+                  <option value="3">P31 Oscilloscope Green</option>
+                  <option value="4">Vintage Amber CRT</option>
+                  <option value="5">Rainbow Chroma Sweep</option>
+                  <option value="6">Custom 4-Band Palette</option>
+                </select>
+              </label>
+            </div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="49" data-label="Colorizer Mix" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="50" data-label="Chroma Phase Offset" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="51" data-label="Chroma Cycle Speed" data-min="-2.0" data-max="2.0" data-step="0.02"></div>
+            </div>
+            <div class="sub-label">Custom 4-Band Luminance Thresholds</div>
+            <div class="color-band-row">
+              <label class="band-swatch"><span>Shadow</span><input type="color" data-band="0" value="#120c56" /></label>
+              <label class="band-swatch"><span>Mid-Lo</span><input type="color" data-band="1" value="#eb2484" /></label>
+              <label class="band-swatch"><span>Mid-Hi</span><input type="color" data-band="2" value="#ffa81c" /></label>
+              <label class="band-swatch"><span>Peak</span><input type="color" data-band="3" value="#fff8d4" /></label>
+            </div>
+          </div>
+
+          <div class="module-card">
+            <div class="module-title">CRT PHOSPHOR &amp; RESCAN OPTICS</div>
+            <div class="control-grid">
+              <div class="ctrl" data-param="52" data-label="Phosphor Persistence" data-min="0.0" data-max="0.94" data-step="0.01"></div>
+              <div class="ctrl" data-param="53" data-label="CRT Bloom / Halation" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="54" data-label="Scanline Grille" data-min="0.0" data-max="0.8" data-step="0.01"></div>
+              <div class="ctrl" data-param="55" data-label="NTSC Chroma Fringe" data-min="0.0" data-max="1.0" data-step="0.01"></div>
+              <div class="ctrl" data-param="56" data-label="Bezel Vignette" data-min="0.0" data-max="0.8" data-step="0.01"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Studio Manual Modal -->
+  <dialog id="helpModal" class="studio-modal">
+    <div class="modal-header">
+      <h2>SCANIMATE MODEL RS-73 · STUDIO MANUAL</h2>
+      <button class="btn btn-xs" id="btnCloseHelp">✕</button>
+    </div>
+    <div class="modal-body">
+      <p>
+        Inspired by <strong>Computer Image Corporation's Scanimate (1969)</strong>,
+        <strong>Dolphin Productions'</strong> 1970s broadcast reels, and the
+        <strong>Rutt/Etra Video Synthesizer (1973)</strong> as documented in Derek Holzer's
+        <em>"In Search of the Plastic Image: a Media Archaeology of Scan Processing"</em>
+        (ACM PACMCGIT, 2022).
+      </p>
+      <h3>How Analog Scan Processing Works</h3>
+      <ul>
+        <li><strong>Vidicon Light Table:</strong> Upload any animated <strong>GIF</strong>, <strong>JPEG</strong>, or <strong>PNG</strong> (or generate a Kodalith text title card). Multi-frame GIFs keep animating live through the scan processor!</li>
+        <li><strong>Deflection Oscillators:</strong> Instead of rigid digital pixels, analog scan processors bend the CRT electron beam's horizontal &amp; vertical sweep ramps using phase-locked oscillators, shear, keystone, and 3D perspective multipliers.</li>
+        <li><strong>Raster Sectioning:</strong> Slice the screen into 1–5 independent horizontal bands to counter-swing, spread, and twist lines of artwork out of phase.</li>
+        <li><strong>Rutt/Etra "Vasulka Effect":</strong> Uses image brightness to lift discrete horizontal scanlines into a glowing 3D topographic relief.</li>
+        <li><strong>Colorizer &amp; Phosphor Trails:</strong> Maps monochrome luminance onto glowing 1970s broadcast chroma bands with CRT phosphor persistence and halation bloom.</li>
+      </ul>
+      <p class="modal-foot">All decoding, real-time scan synthesis, and animated GIF encoding run locally in your browser via Rust + WebAssembly.</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

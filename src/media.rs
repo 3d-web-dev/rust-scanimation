@@ -83,7 +83,9 @@ pub enum MediaError {
 impl fmt::Display for MediaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedFormat => write!(f, "Unsupported image format (expected GIF, JPEG, or PNG)"),
+            Self::UnsupportedFormat => {
+                write!(f, "Unsupported image format (expected GIF, JPEG, or PNG)")
+            }
             Self::InvalidDimensions => write!(f, "Invalid image dimensions or buffer size"),
             Self::DecodeFailed(msg) => write!(f, "Failed to decode media: {msg}"),
             Self::EncodeFailed(msg) => write!(f, "Failed to encode GIF: {msg}"),
@@ -232,14 +234,75 @@ fn decode_gif(bytes: &[u8]) -> Result<SourceMedia, MediaError> {
 
 fn decode_jpeg(bytes: &[u8]) -> Result<SourceMedia, MediaError> {
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), options);
+    let mut decoder = JpegDecoder::new_with_options(bytes, options);
     let pixels = decoder
         .decode()
         .map_err(|e| MediaError::DecodeFailed(format!("{e:?}")))?;
     let info = decoder
         .info()
         .ok_or_else(|| MediaError::DecodeFailed("Missing JPEG header info".into()))?;
-    SourceMedia::from_rgba(u32::from(info.width), u32::from(info.height), pixels)
+    let w = u32::from(info.width);
+    let h = u32::from(info.height);
+    let expected_px = (w as usize).saturating_mul(h as usize);
+
+    // `zune-jpeg` keeps 1-channel grayscale JPEGs as Luma even when RGBA is requested;
+    // normalize any output layout cleanly to RGBA8.
+    let rgba = match decoder.get_output_colorspace() {
+        Some(ColorSpace::RGBA) if pixels.len() == expected_px * 4 => pixels,
+        Some(ColorSpace::RGB) if pixels.len() == expected_px * 3 => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for chunk in pixels.chunks_exact(3) {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        Some(ColorSpace::Luma) if pixels.len() == expected_px => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for &g in &pixels {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        Some(ColorSpace::LumaA) if pixels.len() == expected_px * 2 => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for chunk in pixels.chunks_exact(2) {
+                out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+            }
+            out
+        }
+        Some(ColorSpace::CMYK) if pixels.len() == expected_px * 4 => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for chunk in pixels.chunks_exact(4) {
+                let c = f32::from(chunk[0]) / 255.0;
+                let m = f32::from(chunk[1]) / 255.0;
+                let y = f32::from(chunk[2]) / 255.0;
+                let k = f32::from(chunk[3]) / 255.0;
+                let r = ((1.0 - c) * (1.0 - k) * 255.0).round().clamp(0.0, 255.0) as u8;
+                let g = ((1.0 - m) * (1.0 - k) * 255.0).round().clamp(0.0, 255.0) as u8;
+                let b = ((1.0 - y) * (1.0 - k) * 255.0).round().clamp(0.0, 255.0) as u8;
+                out.extend_from_slice(&[r, g, b, 255]);
+            }
+            out
+        }
+        _ if pixels.len() == expected_px * 4 => pixels,
+        _ if pixels.len() == expected_px * 3 => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for chunk in pixels.chunks_exact(3) {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        _ if pixels.len() == expected_px => {
+            let mut out = Vec::with_capacity(expected_px * 4);
+            for &g in &pixels {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        _ => return Err(MediaError::InvalidDimensions),
+    };
+
+    SourceMedia::from_rgba(w, h, rgba)
 }
 
 fn decode_png(bytes: &[u8]) -> Result<SourceMedia, MediaError> {
@@ -284,11 +347,7 @@ fn decode_png(bytes: &[u8]) -> Result<SourceMedia, MediaError> {
 }
 
 /// Encode a sequence of RGBA frames (`delay_cs` in centiseconds, i.e., 1/100 sec) into an animated GIF.
-pub fn encode_gif(
-    width: u16,
-    height: u16,
-    frames: &[(&[u8], u16)],
-) -> Result<Vec<u8>, MediaError> {
+pub fn encode_gif(width: u16, height: u16, frames: &[(&[u8], u16)]) -> Result<Vec<u8>, MediaError> {
     if width == 0 || height == 0 || frames.is_empty() {
         return Err(MediaError::InvalidDimensions);
     }
@@ -328,7 +387,12 @@ fn compute_scaled_dims(width: u32, height: u32, max_dim: u32) -> (u32, u32) {
     (new_w, new_h)
 }
 
-fn downscale_if_needed(width: u32, height: u32, rgba: Vec<u8>, max_dim: u32) -> (u32, u32, Vec<u8>) {
+fn downscale_if_needed(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    max_dim: u32,
+) -> (u32, u32, Vec<u8>) {
     let (new_w, new_h) = compute_scaled_dims(width, height, max_dim);
     if new_w == width && new_h == height {
         return (width, height, rgba);
@@ -338,13 +402,7 @@ fn downscale_if_needed(width: u32, height: u32, rgba: Vec<u8>, max_dim: u32) -> 
 }
 
 /// Bilinear RGBA resize used for both source downscaling and GIF export downscaling.
-pub fn resize_rgba_bilinear(
-    src: &[u8],
-    src_w: u32,
-    src_h: u32,
-    dst_w: u32,
-    dst_h: u32,
-) -> Vec<u8> {
+pub fn resize_rgba_bilinear(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
     let sw = src_w as usize;
     let sh = src_h as usize;

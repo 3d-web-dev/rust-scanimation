@@ -276,42 +276,42 @@ pub struct ScanimateParams {
     pub osc_b: Oscillator,
 
     // --- Raster Sectioning (Signature Multi-Slice Scanimate Feature) ---
-    pub sections: u32,        // 1..=5
-    pub section_spread: f32,  // -0.6..=0.6 (vertical explosion gap)
-    pub section_swing: f32,   // 0.0..=0.8 (alternating horizontal swing amplitude)
-    pub section_twist: f32,   // -45.0..=45.0 (per-slice angle offset)
-    pub section_phase: f32,   // 0.0..=1.0 (oscillator phase stagger between slices)
-    pub section_speed: f32,   // 0.0..=3.0 (swing oscillation speed)
+    pub sections: u32,       // 1..=5
+    pub section_spread: f32, // -0.6..=0.6 (vertical explosion gap)
+    pub section_swing: f32,  // 0.0..=0.8 (alternating horizontal swing amplitude)
+    pub section_twist: f32,  // -45.0..=45.0 (per-slice angle offset)
+    pub section_phase: f32,  // 0.0..=1.0 (oscillator phase stagger between slices)
+    pub section_speed: f32,  // 0.0..=3.0 (swing oscillation speed)
 
     // --- Ramp / Crawl Generators ---
     pub ramp_mode: RampMode,
-    pub ramp_speed: f32,    // 0.1..=2.0 cycles/sec
-    pub crawl_x: f32,       // -1.5..=1.5
-    pub crawl_y: f32,       // -1.5..=1.5
-    pub auto_spin_y: f32,   // -2.0..=2.0 rev/sec (3D tumble)
-    pub auto_zoom: f32,     // -0.8..=0.8
+    pub ramp_speed: f32,  // 0.1..=2.0 cycles/sec
+    pub crawl_x: f32,     // -1.5..=1.5
+    pub crawl_y: f32,     // -1.5..=1.5
+    pub auto_spin_y: f32, // -2.0..=2.0 rev/sec (3D tumble)
+    pub auto_zoom: f32,   // -0.8..=0.8
 
     // --- Rutt/Etra Luma Displacement ("Vasulka Effect") ---
-    pub scanline_count: u32,  // 24..=200
-    pub luma_disp_y: f32,     // -0.6..=0.6 (vertical/Z beam lift from brightness)
-    pub luma_disp_x: f32,     // -0.4..=0.4 (horizontal beam deflection from brightness)
-    pub beam_thickness: f32,  // 0.6..=3.5
-    pub beam_z_mod: f32,      // 0.0..=1.0 (brightness modulates beam opacity/intensity)
-    pub scanline_grid: bool,  // also draw faint vertical mesh connectors
+    pub scanline_count: u32, // 24..=200
+    pub luma_disp_y: f32,    // -0.6..=0.6 (vertical/Z beam lift from brightness)
+    pub luma_disp_x: f32,    // -0.4..=0.4 (horizontal beam deflection from brightness)
+    pub beam_thickness: f32, // 0.6..=3.5
+    pub beam_z_mod: f32,     // 0.0..=1.0 (brightness modulates beam opacity/intensity)
+    pub scanline_grid: bool, // also draw faint vertical mesh connectors
 
     // --- Analog Colorizer ---
     pub colorizer_mode: ColorizerMode,
-    pub colorizer_mix: f32,         // 0.0..=1.0 (blend between original & colorized)
-    pub colorizer_phase: f32,       // 0.0..=1.0 (band offset)
+    pub colorizer_mix: f32,   // 0.0..=1.0 (blend between original & colorized)
+    pub colorizer_phase: f32, // 0.0..=1.0 (band offset)
     pub colorizer_cycle_speed: f32, // -2.0..=2.0 (animated chroma cycling)
     pub colorizer_bands: [[u8; 3]; 4],
 
     // --- CRT Phosphor & Rescan Camera Optics ---
-    pub persistence: f32,      // 0.0..=0.94 (phosphor trail decay)
-    pub bloom: f32,            // 0.0..=1.0 (CRT halation glow)
-    pub scanline_grille: f32,  // 0.0..=0.8 (CRT scanline shadow intensity)
+    pub persistence: f32,       // 0.0..=0.94 (phosphor trail decay)
+    pub bloom: f32,             // 0.0..=1.0 (CRT halation glow)
+    pub scanline_grille: f32,   // 0.0..=0.8 (CRT scanline shadow intensity)
     pub chroma_aberration: f32, // 0.0..=1.0 (NTSC RGB convergence offset)
-    pub vignette: f32,         // 0.0..=0.8 (CRT bezel shadowing)
+    pub vignette: f32,          // 0.0..=0.8 (CRT bezel shadowing)
 }
 
 impl Default for ScanimateParams {
