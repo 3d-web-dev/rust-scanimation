@@ -7,12 +7,16 @@ use std::slice;
 
 use rust_scanimation::{
     ColorizerMode, EdgeMode, OscTarget, PresetId, RampMode, RenderMode, ScanimateEngine,
-    SourceMedia, TestPattern, Waveform, decode_bytes,
+    SourceMedia, TestPattern, Waveform, decode_bytes, encode_gif, resize_rgba_bilinear,
 };
 
 pub struct WasmState {
     engine: ScanimateEngine,
     export_buf: Vec<u8>,
+    gif_frames: Vec<Vec<u8>>,
+    gif_export_w: u16,
+    gif_export_h: u16,
+    gif_delay_cs: u16,
     last_error: String,
 }
 
@@ -45,6 +49,10 @@ pub extern "C" fn engine_create(width: u32, height: u32) -> *mut WasmState {
     let state = Box::new(WasmState {
         engine: ScanimateEngine::new(width, height),
         export_buf: Vec::new(),
+        gif_frames: Vec::new(),
+        gif_export_w: 480,
+        gif_export_h: 360,
+        gif_delay_cs: 7,
         last_error: String::new(),
     });
     Box::into_raw(state)
@@ -248,13 +256,91 @@ pub unsafe extern "C" fn engine_export_gif(
 }
 
 /// # Safety
-/// `handle` must be valid.
+/// `handle` must be a valid pointer from `engine_create`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn engine_export_gif_ptr(handle: *const WasmState) -> *const u8 {
     let Some(state) = (unsafe { handle.as_ref() }) else {
         return std::ptr::null();
     };
     state.export_buf.as_ptr()
+}
+
+/// Begin incremental frame-by-frame GIF capture (used for keyframe-animated GIF exports).
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_gif_capture_begin(
+    handle: *mut WasmState,
+    export_w: u32,
+    export_h: u32,
+    fps: u32,
+) {
+    let Some(state) = (unsafe { handle.as_mut() }) else {
+        return;
+    };
+    let fps = fps.clamp(5, 30);
+    state.gif_frames.clear();
+    state.gif_export_w = export_w.clamp(120, 640) as u16;
+    state.gif_export_h = export_h.clamp(90, 480) as u16;
+    state.gif_delay_cs = ((100.0 / fps as f32).round() as u16).max(3);
+    state.engine.clear_phosphor();
+}
+
+/// Step the engine with its current parameters and append one frame to the incremental GIF buffer.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_gif_capture_frame(handle: *mut WasmState, dt_sec: f32) {
+    let Some(state) = (unsafe { handle.as_mut() }) else {
+        return;
+    };
+    if state.gif_frames.len() >= 180 {
+        return;
+    }
+    let cur_w = state.engine.width();
+    let cur_h = state.engine.height();
+    let ew = u32::from(state.gif_export_w);
+    let eh = u32::from(state.gif_export_h);
+    let rgba = state.engine.step_and_render(dt_sec);
+    let frame = if ew == cur_w && eh == cur_h {
+        rgba.to_vec()
+    } else {
+        resize_rgba_bilinear(rgba, cur_w, cur_h, ew, eh)
+    };
+    state.gif_frames.push(frame);
+}
+
+/// Finish incremental GIF capture, encode into `export_buf`, and return byte length (0 on error).
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_gif_capture_finish(handle: *mut WasmState) -> usize {
+    let Some(state) = (unsafe { handle.as_mut() }) else {
+        return 0;
+    };
+    let delay_cs = state.gif_delay_cs;
+    let refs: Vec<(&[u8], u16)> = state
+        .gif_frames
+        .iter()
+        .map(|buf| (buf.as_slice(), delay_cs))
+        .collect();
+    let res = encode_gif(state.gif_export_w, state.gif_export_h, &refs);
+    state.gif_frames.clear();
+    match res {
+        Ok(bytes) => {
+            state.export_buf = bytes;
+            state.last_error.clear();
+            state.export_buf.len()
+        }
+        Err(err) => {
+            state.export_buf.clear();
+            state.last_error = err.to_string();
+            0
+        }
+    }
 }
 
 /// # Safety

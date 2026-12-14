@@ -31,49 +31,88 @@
   </header>
 
   <main class="studio-layout">
-    <!-- LEFT COLUMN: CRT RESCAN MONITOR, PRESETS, TRANSPORT & EXPORT -->
+    <!-- LEFT COLUMN: STICKY CRT VIDEO FEED + UNDO/REDO + KEYFRAMES, THEN PRESETS & EXPORT -->
     <section class="monitor-column">
-      <div class="crt-bezel" id="dropZone">
-        <div class="crt-top-strip">
-          <span class="bezel-label">RESCAN MONITOR · 525-LINE PHOSPHOR</span>
-          <span class="telemetry" id="telemetry">Initializing WASM…</span>
-        </div>
+      <div class="crt-sticky-dock" id="crtStickyDock">
+        <div class="crt-bezel" id="dropZone">
+          <div class="crt-top-strip">
+            <span class="bezel-label">RESCAN MONITOR · 525-LINE PHOSPHOR</span>
+            <span class="telemetry" id="telemetry">Initializing WASM…</span>
+          </div>
 
-        <div class="crt-screen-wrap">
-          <canvas id="crtCanvas" width="640" height="480"></canvas>
-          <div class="crt-glass-overlay" aria-hidden="true"></div>
-          <div class="drop-overlay" id="dropOverlay">
-            <div class="drop-card">
-              <div class="drop-title">DROP ON VIDICON LIGHT TABLE</div>
-              <div class="drop-sub">Animated GIF · JPEG · PNG · WebP</div>
+          <div class="crt-screen-wrap">
+            <canvas id="crtCanvas" width="640" height="480"></canvas>
+            <div class="crt-glass-overlay" aria-hidden="true"></div>
+            <div class="drop-overlay" id="dropOverlay">
+              <div class="drop-card">
+                <div class="drop-title">DROP ON VIDICON LIGHT TABLE</div>
+                <div class="drop-sub">Animated GIF · JPEG · PNG · WebP</div>
+              </div>
+            </div>
+            <div class="status-toast" id="statusToast" aria-live="polite"></div>
+          </div>
+
+          <!-- Animated GIF frame transport (shown when animated GIF is loaded) -->
+          <div class="gif-transport hidden" id="gifTransport">
+            <span class="gif-badge">ANIMATED GIF</span>
+            <button class="btn btn-xs" id="btnGifPlayToggle">Freeze Frame</button>
+            <input type="range" id="gifFrameScrubber" min="0" max="1" step="1" value="0" />
+            <span class="gif-frame-readout" id="gifFrameReadout">1 / 1</span>
+          </div>
+
+          <!-- Sticky History (Undo/Redo) + Keyframe Controls (Follows video as you scroll) -->
+          <div class="history-kf-bar" id="historyKfBar">
+            <div class="hk-group history-group">
+              <button class="btn btn-xs" id="btnUndo" disabled title="Undo last parameter change (Ctrl+Z)">↶ Undo</button>
+              <button class="btn btn-xs" id="btnRedo" disabled title="Redo parameter change (Ctrl+Shift+Z)">↷ Redo</button>
+            </div>
+
+            <span class="hk-divider" aria-hidden="true"></span>
+
+            <div class="hk-group kf-actions-group">
+              <button class="btn btn-xs btn-amber" id="btnAddKeyframe" title="Save all current inputs as a new Keyframe (K)">◆ + Keyframe</button>
+              <button class="btn btn-xs btn-cyan" id="btnPlayKeyframes" disabled title="Morph smoothly between saved keyframes">▶ Play KFs</button>
+              <button class="btn btn-xs" id="btnKfLoopMode" title="Keyframe Playback Mode: Loop / Ping-Pong / Once">⇄ Loop</button>
+              <label class="kf-inline-field" title="Seconds per keyframe transition">
+                <span>Sec</span>
+                <input type="number" id="kfDurationInput" min="0.3" max="20" step="0.1" value="2.5" class="compact-num kf-num" />
+              </label>
+              <select id="kfEasingSelect" class="compact-select kf-select" title="Keyframe transition curve">
+                <option value="smooth" selected>Smooth</option>
+                <option value="ease">Ease In/Out</option>
+                <option value="linear">Linear</option>
+              </select>
+              <button class="btn btn-xs btn-ghost" id="btnClearKeyframes" disabled title="Clear all saved keyframes">✕ Clear</button>
             </div>
           </div>
-          <div class="status-toast" id="statusToast" aria-live="polite"></div>
-        </div>
 
-        <!-- Animated GIF frame transport (shown when animated GIF is loaded) -->
-        <div class="gif-transport hidden" id="gifTransport">
-          <span class="gif-badge">ANIMATED GIF</span>
-          <button class="btn btn-xs" id="btnGifPlayToggle">Freeze Frame</button>
-          <input type="range" id="gifFrameScrubber" min="0" max="1" step="1" value="0" />
-          <span class="gif-frame-readout" id="gifFrameReadout">1 / 1</span>
-        </div>
-
-        <!-- Main Transport & Export Controls -->
-        <div class="transport-bar">
-          <div class="transport-group">
-            <button class="btn btn-amber" id="btnPlayPause" title="Play / Pause (Space)">❚❚ Pause</button>
-            <button class="btn" id="btnTriggerRamp" title="Trigger Ramp / Crawl Envelope (R)">⚡ Trigger Ramp</button>
-            <button class="btn" id="btnClearTrails" title="Clear Phosphor Persistence Buffer">◌ Clear Trails</button>
-            <button class="btn" id="btnRandomize" title="Patch Random Analog Modulation">✦ Random Patch</button>
+          <!-- Keyframe Timeline Strip (inside sticky dock so you can jump/scrub while scrolling) -->
+          <div class="kf-timeline" id="kfTimeline">
+            <div class="kf-chips" id="kfChips">
+              <span class="kf-empty-hint">Save 2+ keyframes to morph smoothly between different Scanimate settings</span>
+            </div>
+            <div class="kf-scrubber-row hidden" id="kfScrubberRow">
+              <input type="range" id="kfScrubber" min="0" max="1000" step="1" value="0" aria-label="Keyframe timeline scrubber" />
+              <span class="kf-status-readout" id="kfStatusReadout">KF 1 → 2</span>
+            </div>
           </div>
-          <div class="transport-group export-group">
-            <button class="btn btn-cyan" id="btnExportPng" title="Save current frame as PNG (S)">⬇ PNG</button>
-            <button class="btn btn-cyan" id="btnExportGif" title="Encode looping animated GIF in Rust/WASM">⬇ Export GIF</button>
-            <button class="btn btn-coral" id="btnRecordWebm" title="Record live WebM video">● Rec WebM</button>
-            <button class="btn btn-ghost" id="btnSavePatch" title="Export patch JSON">Save Patch</button>
-            <button class="btn btn-ghost" id="btnLoadPatch" title="Import patch JSON">Load Patch</button>
-            <input type="file" id="patchFileInput" accept=".json,application/json" hidden />
+
+          <!-- Main Transport & Export Controls -->
+          <div class="transport-bar">
+            <div class="transport-group">
+              <button class="btn btn-amber" id="btnPlayPause" title="Play / Pause (Space)">❚❚ Pause</button>
+              <button class="btn" id="btnTriggerRamp" title="Trigger Ramp / Crawl Envelope (R)">⚡ Trigger Ramp</button>
+              <button class="btn" id="btnClearTrails" title="Clear Phosphor Persistence Buffer">◌ Clear Trails</button>
+              <button class="btn" id="btnRandomize" title="Patch Random Analog Modulation">✦ Random Patch</button>
+            </div>
+            <div class="transport-group export-group">
+              <button class="btn btn-cyan" id="btnExportPng" title="Save current frame as PNG (S)">⬇ PNG</button>
+              <button class="btn btn-cyan" id="btnExportGif" title="Encode looping animated GIF in Rust/WASM (includes active keyframes)">⬇ Export GIF</button>
+              <button class="btn btn-coral" id="btnRecordWebm" title="Record live WebM video">● Rec WebM</button>
+              <button class="btn btn-ghost" id="btnSavePatch" title="Export patch &amp; keyframes JSON">Save Patch</button>
+              <button class="btn btn-ghost" id="btnLoadPatch" title="Import patch &amp; keyframes JSON">Load Patch</button>
+              <input type="file" id="patchFileInput" accept=".json,application/json" hidden />
+            </div>
           </div>
         </div>
       </div>
@@ -82,7 +121,7 @@
       <div class="preset-bank">
         <div class="section-mini-header">
           <span>PATCH PRESETS — DOLPHIN &amp; RUTT/ETRA REELS</span>
-          <span class="hint">Keys: [Space] Play · [R] Ramp · [S] PNG</span>
+          <span class="hint">Keys: [Space] Play · [Ctrl+Z] Undo · [K] +KF · [R] Ramp · [S] PNG</span>
         </div>
         <div class="preset-grid" id="presetGrid">
           <button class="preset-btn active" data-preset="0">1 · Dolphin Wave</button>

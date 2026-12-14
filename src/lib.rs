@@ -11,7 +11,9 @@ pub mod params;
 pub mod patterns;
 
 pub use engine::ScanimateEngine;
-pub use media::{MediaError, SourceFrame, SourceMedia, decode_bytes, encode_gif};
+pub use media::{
+    MediaError, SourceFrame, SourceMedia, decode_bytes, encode_gif, resize_rgba_bilinear,
+};
 pub use params::{
     ColorizerMode, EdgeMode, OscTarget, Oscillator, PresetId, RampMode, RenderMode,
     ScanimateParams, Waveform,
